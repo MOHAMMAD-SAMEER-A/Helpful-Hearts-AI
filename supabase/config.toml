@@ -1,1 +1,14 @@
-project_id = "urkjqwisfnqytlqojpei"
+project_id = "cabimmfapxgkmsbovjtk"
+
+[functions.find-matches]
+verify_jwt = true
+
+[functions.send-match-notification]
+verify_jwt = true
+
+[functions.admin-analytics]
+verify_jwt = true
+
+[functions.ai-assistant]
+# Supports both authenticated users (validated inside function) and rate-limited guest chat
+verify_jwt = false

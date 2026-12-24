@@ -113,7 +113,7 @@ const VolunteerForm = () => {
           email: data.email,
           phone: data.phone,
           location: data.location,
-          pincode: data.pincode || '',
+          pincode: data.pincode || null,
           categories: data.categories,
           availability: data.availability || '',
           skills: data.skills || '',
@@ -127,10 +127,10 @@ const VolunteerForm = () => {
       });
       
       form.reset();
-    } catch (error: any) {
+    } catch (error: unknown) {
       toast({
         title: "Submission Failed",
-        description: error.message,
+        description: error instanceof Error ? error.message : "Could not submit application.",
         variant: "destructive",
       });
     } finally {

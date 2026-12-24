@@ -1,15 +1,21 @@
-import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
-import { User, Session } from '@supabase/supabase-js';
-import { supabase } from '@/integrations/supabase/client';
-import { useToast } from '@/hooks/use-toast';
+import { createContext, useContext, useEffect, useState, useCallback, ReactNode } from "react";
+import { User, Session } from "@supabase/supabase-js";
+import { supabase } from "@/integrations/supabase/client";
+import { useToast } from "@/hooks/use-toast";
+import type { Database } from "@/integrations/supabase/types";
+
+type AppRole = Database["public"]["Enums"]["app_role"];
 
 interface AuthContextType {
   user: User | null;
   session: Session | null;
-  signUp: (email: string, password: string, displayName: string) => Promise<{ error: any }>;
-  signIn: (email: string, password: string) => Promise<{ error: any }>;
+  roles: AppRole[];
+  isAdmin: boolean;
+  signUp: (email: string, password: string, displayName: string) => Promise<{ error: Error | null }>;
+  signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
   loading: boolean;
+  rolesLoading: boolean;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -17,32 +23,59 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
+  const [roles, setRoles] = useState<AppRole[]>([]);
   const [loading, setLoading] = useState(true);
+  const [rolesLoading, setRolesLoading] = useState(false);
   const { toast } = useToast();
 
-  useEffect(() => {
-    // Set up auth state listener FIRST
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (event, session) => {
-        setSession(session);
-        setUser(session?.user ?? null);
-        setLoading(false);
+  const fetchRoles = useCallback(async (userId: string) => {
+    setRolesLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", userId);
+      if (!error && data) {
+        setRoles(data.map((r) => r.role));
+      } else {
+        setRoles([]);
       }
-    );
+    } catch {
+      setRoles([]);
+    } finally {
+      setRolesLoading(false);
+    }
+  }, []);
 
-    // THEN check for existing session
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
-      setUser(session?.user ?? null);
+  useEffect(() => {
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      setUser(nextSession?.user ?? null);
       setLoading(false);
+      if (nextSession?.user) {
+        fetchRoles(nextSession.user.id);
+      } else {
+        setRoles([]);
+      }
+    });
+
+    supabase.auth.getSession().then(({ data: { session: initialSession } }) => {
+      setSession(initialSession);
+      setUser(initialSession?.user ?? null);
+      setLoading(false);
+      if (initialSession?.user) {
+        fetchRoles(initialSession.user.id);
+      }
     });
 
     return () => subscription.unsubscribe();
-  }, []);
+  }, [fetchRoles]);
 
   const signUp = async (email: string, password: string, displayName: string) => {
     const redirectUrl = `${window.location.origin}/`;
-    
+
     const { error } = await supabase.auth.signUp({
       email,
       password,
@@ -50,8 +83,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         emailRedirectTo: redirectUrl,
         data: {
           display_name: displayName,
-        }
-      }
+        },
+      },
     });
 
     if (error) {
@@ -62,7 +95,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       });
     } else {
       toast({
-        title: "Welcome! 🎉",
+        title: "Welcome!",
         description: "Your account has been created successfully.",
       });
     }
@@ -84,7 +117,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       });
     } else {
       toast({
-        title: "Welcome Back! 👋",
+        title: "Welcome Back!",
         description: "You've successfully logged in.",
       });
     }
@@ -94,7 +127,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   const signOut = async () => {
     const { error } = await supabase.auth.signOut();
-    
+
     if (error) {
       toast({
         title: "Logout Failed",
@@ -102,15 +135,30 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         variant: "destructive",
       });
     } else {
+      setRoles([]);
       toast({
-        title: "Goodbye! 👋",
+        title: "Signed Out",
         description: "You've been logged out successfully.",
       });
     }
   };
 
+  const isAdmin = roles.includes("admin") || roles.includes("moderator");
+
   return (
-    <AuthContext.Provider value={{ user, session, signUp, signIn, signOut, loading }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        session,
+        roles,
+        isAdmin,
+        signUp,
+        signIn,
+        signOut,
+        loading,
+        rolesLoading,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );
@@ -119,7 +167,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 export const useAuth = () => {
   const context = useContext(AuthContext);
   if (context === undefined) {
-    throw new Error('useAuth must be used within an AuthProvider');
+    throw new Error("useAuth must be used within an AuthProvider");
   }
   return context;
 };

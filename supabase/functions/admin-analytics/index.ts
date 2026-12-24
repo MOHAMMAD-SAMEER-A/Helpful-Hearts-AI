@@ -1,27 +1,33 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.80.0";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+import { handleCorsPreflight, jsonResponse, errorResponse } from "../_shared/cors.ts";
+import { createServiceClient, getAuthenticatedUser, isAdminOrModerator } from "../_shared/auth.ts";
 
 interface AnalyticsResponse {
   overview: {
     totalHelpRequests: number;
-    pendingRequests: number;
+    openRequests: number;
+    pendingRequests: number; // kept for backwards compatibility
+    matchedRequests: number;
+    inProgressRequests: number;
     completedRequests: number;
+    cancelledRequests: number;
+    resolutionRate: number;
+    avgTimeToMatchHours: number | null;
     totalVolunteers: number;
     approvedVolunteers: number;
     pendingVolunteers: number;
+    activeHelpers: number;
+    openSafetyReports: number;
   };
   requestsByCategory: { category: string; count: number }[];
+  requestsByUrgency: { urgency: string; count: number }[];
   requestsByLocation: { location: string; count: number }[];
   volunteersByLocation: { location: string; count: number }[];
   recentActivity: {
-    recentRequests: any[];
-    recentVolunteers: any[];
+    recentRequests: Record<string, unknown>[];
+    recentVolunteers: Record<string, unknown>[];
   };
+  safetyReports: Record<string, unknown>[];
   matchingStats: {
     requestsWithMatches: number;
     requestsWithoutMatches: number;
@@ -30,112 +36,126 @@ interface AnalyticsResponse {
 }
 
 serve(async (req: Request) => {
-  // Handle CORS preflight requests
-  if (req.method === "OPTIONS") {
-    return new Response(null, { headers: corsHeaders });
-  }
+  const preflight = handleCorsPreflight(req);
+  if (preflight) return preflight;
 
   try {
-    // Verify authentication
-    const authHeader = req.headers.get("authorization");
-    if (!authHeader) {
-      return new Response(
-        JSON.stringify({ error: "Missing authorization header" }),
-        { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
-    }
+    const supabase = createServiceClient();
 
-    const supabase = createClient(
-      Deno.env.get("SUPABASE_URL") ?? "",
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
-    );
-
-    // Verify user is admin or moderator
-    const token = authHeader.replace("Bearer ", "");
-    const { data: { user }, error: authError } = await supabase.auth.getUser(token);
-    
+    // Strict JWT verification + admin/moderator role check
+    const { user, error: authError } = await getAuthenticatedUser(req, supabase);
     if (authError || !user) {
-      return new Response(
-        JSON.stringify({ error: "Unauthorized" }),
-        { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
+      return errorResponse(req, authError ?? "Unauthorized", 401, "UNAUTHORIZED");
     }
 
-    const { data: roles } = await supabase
-      .from("user_roles")
-      .select("role")
-      .eq("user_id", user.id);
-
-    const isAdmin = roles?.some(r => r.role === "admin" || r.role === "moderator");
-    if (!isAdmin) {
-      return new Response(
-        JSON.stringify({ error: "Insufficient permissions" }),
-        { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
+    const authorized = await isAdminOrModerator(supabase, user.id);
+    if (!authorized) {
+      return errorResponse(req, "Insufficient permissions: admin or moderator role required", 403, "FORBIDDEN");
     }
 
-    console.log("Fetching analytics for admin user:", user.id);
-
-    // Fetch all data in parallel
     const [
-      { data: helpRequests },
-      { data: volunteers },
-      { data: approvedVolunteers },
+      { data: helpRequests, error: reqErr },
+      { data: volunteers, error: volErr },
+      { data: profiles, error: profErr },
+      { data: reports, error: repErr },
     ] = await Promise.all([
-      supabase.from("help_requests").select("*"),
-      supabase.from("volunteer_applications").select("*"),
-      supabase.from("volunteer_applications").select("*").eq("status", "approved"),
+      supabase.from("help_requests").select("*").order("created_at", { ascending: false }),
+      supabase.from("volunteer_applications").select("*").order("created_at", { ascending: false }),
+      supabase.from("profiles").select("id, is_available, completed_helps_count, average_rating"),
+      supabase.from("safety_reports").select("*").order("created_at", { ascending: false }).limit(25),
     ]);
 
-    // Calculate overview statistics
-    const pendingRequests = helpRequests?.filter(r => r.status === "pending") || [];
-    const completedRequests = helpRequests?.filter(r => r.status === "completed") || [];
-    const pendingVolunteers = volunteers?.filter(v => v.status === "pending") || [];
+    if (reqErr) throw reqErr;
+    if (volErr) throw volErr;
+    if (profErr) throw profErr;
+    if (repErr) throw repErr;
 
-    // Calculate requests by category
+    const allRequests = helpRequests ?? [];
+    const allVolunteers = volunteers ?? [];
+    const allReports = reports ?? [];
+    const allProfiles = profiles ?? [];
+
+    const openRequests = allRequests.filter((r) => r.status === "open" || r.status === "pending");
+    const matchedRequests = allRequests.filter((r) => r.status === "matched");
+    const inProgressRequests = allRequests.filter((r) => r.status === "in_progress");
+    const completedRequests = allRequests.filter((r) => r.status === "completed");
+    const cancelledRequests = allRequests.filter((r) => r.status === "cancelled");
+
+    const approvedVolunteers = allVolunteers.filter((v) => v.status === "approved");
+    const pendingVolunteers = allVolunteers.filter((v) => v.status === "pending");
+    const activeHelpers = allProfiles.filter((p) => p.is_available).length;
+    const openSafetyReports = allReports.filter((r) => r.status === "open").length;
+
+    // Resolution rate (completed / non-cancelled)
+    const activeTotal = allRequests.length - cancelledRequests.length;
+    const resolutionRate = activeTotal > 0
+      ? Math.round((completedRequests.length / activeTotal) * 1000) / 10
+      : 0;
+
+    // Average time to match (hours)
+    const matchedDurationsHours = allRequests
+      .filter((r) => r.matched_at && r.created_at)
+      .map((r) => {
+        const diffMs = new Date(r.matched_at).getTime() - new Date(r.created_at).getTime();
+        return diffMs > 0 ? diffMs / (1000 * 60 * 60) : 0;
+      });
+    const avgTimeToMatchHours = matchedDurationsHours.length > 0
+      ? Math.round((matchedDurationsHours.reduce((a, b) => a + b, 0) / matchedDurationsHours.length) * 10) / 10
+      : null;
+
+    // Breakdown by category
     const categoryMap = new Map<string, number>();
-    helpRequests?.forEach(r => {
+    allRequests.forEach((r) => {
       categoryMap.set(r.category, (categoryMap.get(r.category) || 0) + 1);
     });
-    const requestsByCategory = Array.from(categoryMap.entries()).map(([category, count]) => ({
-      category,
-      count,
+    const requestsByCategory = Array.from(categoryMap.entries())
+      .map(([category, count]) => ({ category, count }))
+      .sort((a, b) => b.count - a.count);
+
+    // Breakdown by urgency
+    const urgencyOrder = ["critical", "high", "medium", "low"];
+    const urgencyMap = new Map<string, number>();
+    urgencyOrder.forEach((u) => urgencyMap.set(u, 0));
+    allRequests.forEach((r) => {
+      const u = r.urgency || "medium";
+      urgencyMap.set(u, (urgencyMap.get(u) || 0) + 1);
+    });
+    const requestsByUrgency = urgencyOrder.map((urgency) => ({
+      urgency,
+      count: urgencyMap.get(urgency) || 0,
     }));
 
-    // Calculate requests by location
-    const requestLocationMap = new Map<string, number>();
-    helpRequests?.forEach(r => {
-      requestLocationMap.set(r.location, (requestLocationMap.get(r.location) || 0) + 1);
+    // Top locations
+    const reqLocMap = new Map<string, number>();
+    allRequests.forEach((r) => {
+      reqLocMap.set(r.location, (reqLocMap.get(r.location) || 0) + 1);
     });
-    const requestsByLocation = Array.from(requestLocationMap.entries())
+    const requestsByLocation = Array.from(reqLocMap.entries())
       .map(([location, count]) => ({ location, count }))
       .sort((a, b) => b.count - a.count)
       .slice(0, 10);
 
-    // Calculate volunteers by location
-    const volunteerLocationMap = new Map<string, number>();
-    approvedVolunteers?.forEach(v => {
-      volunteerLocationMap.set(v.location, (volunteerLocationMap.get(v.location) || 0) + 1);
+    const volLocMap = new Map<string, number>();
+    approvedVolunteers.forEach((v) => {
+      volLocMap.set(v.location, (volLocMap.get(v.location) || 0) + 1);
     });
-    const volunteersByLocation = Array.from(volunteerLocationMap.entries())
+    const volunteersByLocation = Array.from(volLocMap.entries())
       .map(([location, count]) => ({ location, count }))
       .sort((a, b) => b.count - a.count)
       .slice(0, 10);
 
-    // Calculate matching statistics
+    // Matching stats for open requests
     let requestsWithMatches = 0;
     let totalMatches = 0;
-
-    pendingRequests.forEach(request => {
-      const matches = approvedVolunteers?.filter(v => {
-        const categoryMatch = v.categories.includes(request.category);
+    openRequests.forEach((request) => {
+      const matches = approvedVolunteers.filter((v) => {
+        const categoryMatch = Array.isArray(v.categories) && v.categories.includes(request.category);
         const locationMatch = request.pincode && v.pincode
-          ? v.pincode === request.pincode
+          ? v.pincode === request.pincode || v.pincode.slice(0, 3) === request.pincode.slice(0, 3)
           : v.location.toLowerCase().includes(request.location.toLowerCase()) ||
             request.location.toLowerCase().includes(v.location.toLowerCase());
         return categoryMatch && locationMatch;
-      }) || [];
-      
+      });
       if (matches.length > 0) {
         requestsWithMatches++;
         totalMatches += matches.length;
@@ -144,49 +164,43 @@ serve(async (req: Request) => {
 
     const analytics: AnalyticsResponse = {
       overview: {
-        totalHelpRequests: helpRequests?.length || 0,
-        pendingRequests: pendingRequests.length,
+        totalHelpRequests: allRequests.length,
+        openRequests: openRequests.length,
+        pendingRequests: openRequests.length,
+        matchedRequests: matchedRequests.length,
+        inProgressRequests: inProgressRequests.length,
         completedRequests: completedRequests.length,
-        totalVolunteers: volunteers?.length || 0,
-        approvedVolunteers: approvedVolunteers?.length || 0,
+        cancelledRequests: cancelledRequests.length,
+        resolutionRate,
+        avgTimeToMatchHours,
+        totalVolunteers: allVolunteers.length,
+        approvedVolunteers: approvedVolunteers.length,
         pendingVolunteers: pendingVolunteers.length,
+        activeHelpers,
+        openSafetyReports,
       },
       requestsByCategory,
+      requestsByUrgency,
       requestsByLocation,
       volunteersByLocation,
       recentActivity: {
-        recentRequests: helpRequests?.slice(0, 5) || [],
-        recentVolunteers: volunteers?.slice(0, 5) || [],
+        recentRequests: allRequests.slice(0, 8),
+        recentVolunteers: allVolunteers.slice(0, 8),
       },
+      safetyReports: allReports,
       matchingStats: {
         requestsWithMatches,
-        requestsWithoutMatches: pendingRequests.length - requestsWithMatches,
-        averageVolunteersPerRequest: pendingRequests.length > 0
-          ? Math.round(totalMatches / pendingRequests.length * 10) / 10
+        requestsWithoutMatches: openRequests.length - requestsWithMatches,
+        averageVolunteersPerRequest: openRequests.length > 0
+          ? Math.round((totalMatches / openRequests.length) * 10) / 10
           : 0,
       },
     };
 
-    console.log("Analytics calculated successfully:", {
-      totalRequests: analytics.overview.totalHelpRequests,
-      totalVolunteers: analytics.overview.totalVolunteers,
-    });
-
-    return new Response(
-      JSON.stringify(analytics),
-      {
-        status: 200,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      }
-    );
-  } catch (error: any) {
-    console.error("Error in admin-analytics function:", error);
-    return new Response(
-      JSON.stringify({ error: error.message }),
-      {
-        status: 500,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      }
-    );
+    return jsonResponse(req, analytics, 200);
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Unexpected server error";
+    console.error("Error in admin-analytics function:", message);
+    return errorResponse(req, message, 500, "INTERNAL_ERROR");
   }
 });

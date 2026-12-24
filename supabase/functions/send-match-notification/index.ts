@@ -1,16 +1,12 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { Resend } from "https://esm.sh/resend@4.0.0";
-
-const resend = new Resend(Deno.env.get("RESEND_API_KEY"));
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+import { handleCorsPreflight, jsonResponse, errorResponse } from "../_shared/cors.ts";
+import { createServiceClient, getAuthenticatedUser } from "../_shared/auth.ts";
 
 interface NotificationRequest {
   helpRequest: {
     id: string;
+    title?: string;
     name: string;
     email: string;
     category: string;
@@ -22,132 +18,133 @@ interface NotificationRequest {
     id: string;
     name: string;
     email: string;
-    phone: string;
+    phone?: string;
     location: string;
     pincode?: string;
   };
 }
 
+function escapeHtml(input: string): string {
+  return input
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
 serve(async (req: Request) => {
-  // Handle CORS preflight requests
-  if (req.method === "OPTIONS") {
-    return new Response(null, { headers: corsHeaders });
+  const preflight = handleCorsPreflight(req);
+  if (preflight) return preflight;
+
+  if (req.method !== "POST") {
+    return errorResponse(req, "Method not allowed", 405, "METHOD_NOT_ALLOWED");
   }
 
   try {
-    const { helpRequest, volunteer } = await req.json() as NotificationRequest;
+    const supabase = createServiceClient();
+    const { user, error: authError } = await getAuthenticatedUser(req, supabase);
+    if (authError || !user) {
+      return errorResponse(req, authError ?? "Unauthorized", 401, "UNAUTHORIZED");
+    }
 
-    console.log("Sending match notifications for:", {
-      helpRequestId: helpRequest.id,
-      volunteerId: volunteer.id,
-    });
+    const payload = (await req.json()) as Partial<NotificationRequest>;
+    if (!payload.helpRequest?.email || !payload.volunteer?.email) {
+      return errorResponse(req, "Both helpRequest and volunteer email addresses are required", 400, "INVALID_PAYLOAD");
+    }
 
-    // Email to person requesting help
+    const resendApiKey = Deno.env.get("RESEND_API_KEY")?.trim();
+    const fromEmail = Deno.env.get("RESEND_FROM_EMAIL")?.trim() || "Community Help <onboarding@resend.dev>";
+
+    if (!resendApiKey) {
+      console.log(
+        "[send-match-notification] RESEND_API_KEY not configured — skipping email send gracefully.",
+        { helpRequestId: payload.helpRequest.id, volunteerId: payload.volunteer.id }
+      );
+      return jsonResponse(
+        req,
+        {
+          success: true,
+          skipped: true,
+          reason: "RESEND_API_KEY is not configured yet. In-app notification remains active.",
+        },
+        200
+      );
+    }
+
+    const resend = new Resend(resendApiKey);
+    const { helpRequest, volunteer } = payload as NotificationRequest;
+
+    const reqName = escapeHtml(helpRequest.name || "Neighbor");
+    const reqCategory = escapeHtml(helpRequest.category || "community help");
+    const reqLocation = escapeHtml(helpRequest.location || "");
+    const reqPincode = helpRequest.pincode ? ` (${escapeHtml(helpRequest.pincode)})` : "";
+    const reqDetails = escapeHtml(helpRequest.details || "");
+    const reqEmail = escapeHtml(helpRequest.email);
+
+    const volName = escapeHtml(volunteer.name || "Volunteer");
+    const volLocation = escapeHtml(volunteer.location || "");
+    const volPincode = volunteer.pincode ? ` (${escapeHtml(volunteer.pincode)})` : "";
+    const siteUrl = Deno.env.get("SITE_URL")?.trim() || "";
+    const dashboardLink = siteUrl ? `${siteUrl.replace(/\/+$/, "")}/dashboard` : "";
+
     const helpSeekerEmailResponse = await resend.emails.send({
-      from: "Community Help <onboarding@resend.dev>",
+      from: fromEmail,
       to: [helpRequest.email],
-      subject: `Great News! A Helper is Available Near You 🤝`,
+      subject: "Great News! A Helper Matched With Your Request",
       html: `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-          <h1 style="color: #2563eb;">Good News, ${helpRequest.name}!</h1>
-          
+        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1f2937;">
+          <h1 style="color: #e86f4a;">Good News, ${reqName}!</h1>
           <p style="font-size: 16px; line-height: 1.6;">
-            We found a volunteer who can help you with <strong>${helpRequest.category}</strong> in your area!
+            A caring neighbor is ready to help you with <strong>${reqCategory}</strong> in your area.
           </p>
-          
-          <div style="background-color: #f3f4f6; padding: 20px; border-radius: 8px; margin: 20px 0;">
-            <h2 style="color: #1f2937; margin-top: 0;">Volunteer Information</h2>
-            <p><strong>Name:</strong> ${volunteer.name}</p>
-            <p><strong>Location:</strong> ${volunteer.location}${volunteer.pincode ? ` (${volunteer.pincode})` : ''}</p>
-            <p><strong>Phone:</strong> ${volunteer.phone}</p>
-            <p><strong>Email:</strong> ${volunteer.email}</p>
+          <div style="background-color: #f9fafb; padding: 18px; border-radius: 10px; margin: 20px 0;">
+            <h2 style="margin-top: 0; font-size: 18px;">Helper Overview</h2>
+            <p><strong>Name:</strong> ${volName}</p>
+            <p><strong>Area:</strong> ${volLocation}${volPincode}</p>
           </div>
-          
-          <div style="background-color: #eff6ff; padding: 20px; border-radius: 8px; margin: 20px 0;">
-            <h3 style="color: #1e40af; margin-top: 0;">Your Request Details</h3>
-            <p><strong>Category:</strong> ${helpRequest.category}</p>
-            <p><strong>Location:</strong> ${helpRequest.location}${helpRequest.pincode ? ` (${helpRequest.pincode})` : ''}</p>
-            <p><strong>Details:</strong> ${helpRequest.details}</p>
-          </div>
-          
-          <p style="font-size: 14px; color: #6b7280; margin-top: 20px;">
-            Please reach out to the volunteer directly to coordinate help. We're here to connect you, and we hope this helps!
-          </p>
-          
-          <p style="font-size: 14px; color: #6b7280; margin-top: 20px;">
-            With care,<br>
-            <strong>Community Help Team</strong>
+          <p style="font-size: 14px; color: #4b5563;">
+            For your safety, please coordinate handoff details inside the Helpful-Hearts in-app chat thread before sharing personal phone numbers.
+            ${dashboardLink ? `<br/><br/><a href="${escapeHtml(dashboardLink)}" style="color: #e86f4a; font-weight: 600;">Open Coordination Thread &rarr;</a>` : ""}
           </p>
         </div>
       `,
     });
 
-    // Email to volunteer
     const volunteerEmailResponse = await resend.emails.send({
-      from: "Community Help <onboarding@resend.dev>",
+      from: fromEmail,
       to: [volunteer.email],
-      subject: `New Help Request in Your Area 🙏`,
+      subject: "New Community Help Match",
       html: `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-          <h1 style="color: #2563eb;">Thank You for Being a Helper, ${volunteer.name}!</h1>
-          
+        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1f2937;">
+          <h1 style="color: #e86f4a;">Thank You for Stepping Up, ${volName}!</h1>
           <p style="font-size: 16px; line-height: 1.6;">
-            Someone in your area needs help with <strong>${helpRequest.category}</strong>. Your kindness can make a real difference!
+            You've been matched with a <strong>${reqCategory}</strong> request in ${reqLocation}${reqPincode}.
           </p>
-          
-          <div style="background-color: #fef3c7; padding: 20px; border-radius: 8px; margin: 20px 0;">
-            <h2 style="color: #92400e; margin-top: 0;">Help Request Details</h2>
-            <p><strong>Name:</strong> ${helpRequest.name}</p>
-            <p><strong>Location:</strong> ${helpRequest.location}${helpRequest.pincode ? ` (${helpRequest.pincode})` : ''}</p>
-            <p><strong>Category:</strong> ${helpRequest.category}</p>
-            <p><strong>Details:</strong> ${helpRequest.details}</p>
-            <p><strong>Contact:</strong> ${helpRequest.email}</p>
+          <div style="background-color: #fef3c7; padding: 18px; border-radius: 10px; margin: 20px 0;">
+            <h2 style="margin-top: 0; font-size: 18px; color: #92400e;">Request Details</h2>
+            <p><strong>Requester:</strong> ${reqName}</p>
+            <p><strong>Area:</strong> ${reqLocation}${reqPincode}</p>
+            <p><strong>Details:</strong> ${reqDetails}</p>
+            <p><strong>Contact:</strong> ${reqEmail}</p>
           </div>
-          
-          <div style="background-color: #f0fdf4; padding: 20px; border-radius: 8px; margin: 20px 0;">
-            <h3 style="color: #065f46; margin-top: 0;">Next Steps</h3>
-            <p>Please reach out to ${helpRequest.name} to:</p>
-            <ol style="line-height: 1.8;">
-              <li>Confirm your availability</li>
-              <li>Discuss the specific help needed</li>
-              <li>Coordinate a time and place to meet</li>
-            </ol>
-          </div>
-          
-          <p style="font-size: 14px; color: #6b7280; margin-top: 20px;">
-            Your willingness to help makes our community stronger. Thank you for being there when someone needs you!
-          </p>
-          
-          <p style="font-size: 14px; color: #6b7280; margin-top: 20px;">
-            With gratitude,<br>
-            <strong>Community Help Team</strong>
+          <p style="font-size: 14px; color: #4b5563;">
+            Use the Helpful-Hearts coordination thread to confirm availability and arrange a safe handoff.
+            ${dashboardLink ? `<br/><br/><a href="${escapeHtml(dashboardLink)}" style="color: #e86f4a; font-weight: 600;">Open Coordination Thread &rarr;</a>` : ""}
           </p>
         </div>
       `,
     });
 
-    console.log("Email sent to help seeker:", helpSeekerEmailResponse);
-    console.log("Email sent to volunteer:", volunteerEmailResponse);
-
-    return new Response(
-      JSON.stringify({
-        success: true,
-        helpSeekerEmailId: helpSeekerEmailResponse.data?.id,
-        volunteerEmailId: volunteerEmailResponse.data?.id,
-      }),
-      {
-        status: 200,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      }
-    );
-  } catch (error: any) {
-    console.error("Error in send-match-notification function:", error);
-    return new Response(
-      JSON.stringify({ error: error.message }),
-      {
-        status: 500,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      }
-    );
+    return jsonResponse(req, {
+      success: true,
+      skipped: false,
+      helpSeekerEmailId: helpSeekerEmailResponse.data?.id ?? null,
+      volunteerEmailId: volunteerEmailResponse.data?.id ?? null,
+    });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Failed to send match notifications";
+    console.error("Error in send-match-notification function:", message);
+    return errorResponse(req, message, 500, "INTERNAL_ERROR");
   }
 });

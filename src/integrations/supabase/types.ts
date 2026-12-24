@@ -7,81 +7,292 @@ export type Json =
   | Json[]
 
 export type Database = {
-  // Allows to automatically instantiate createClient with right options
-  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
     PostgrestVersion: "13.0.5"
   }
   public: {
     Tables: {
+      coordination_messages: {
+        Row: {
+          body: string
+          created_at: string
+          id: string
+          request_id: string
+          sender_id: string
+        }
+        Insert: {
+          body: string
+          created_at?: string
+          id?: string
+          request_id: string
+          sender_id: string
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          id?: string
+          request_id?: string
+          sender_id?: string
+        }
+        Relationships: []
+      }
       help_requests: {
         Row: {
+          cancelled_at: string | null
           category: string
+          completed_at: string | null
           created_at: string
           details: string
           email: string
           id: string
+          in_progress_at: string | null
           location: string
+          matched_at: string | null
+          matched_volunteer_id: string | null
           name: string
           phone: string
           pincode: string | null
+          skills_needed: string[]
           status: string
+          title: string | null
           updated_at: string
+          urgency: string
           user_id: string
         }
         Insert: {
+          cancelled_at?: string | null
           category: string
+          completed_at?: string | null
           created_at?: string
           details: string
           email: string
           id?: string
+          in_progress_at?: string | null
           location: string
+          matched_at?: string | null
+          matched_volunteer_id?: string | null
           name: string
           phone: string
           pincode?: string | null
+          skills_needed?: string[]
           status?: string
+          title?: string | null
           updated_at?: string
+          urgency?: string
           user_id: string
         }
         Update: {
+          cancelled_at?: string | null
           category?: string
+          completed_at?: string | null
           created_at?: string
           details?: string
           email?: string
           id?: string
+          in_progress_at?: string | null
           location?: string
+          matched_at?: string | null
+          matched_volunteer_id?: string | null
           name?: string
           phone?: string
           pincode?: string | null
+          skills_needed?: string[]
           status?: string
+          title?: string | null
           updated_at?: string
+          urgency?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      notifications: {
+        Row: {
+          body: string
+          created_at: string
+          id: string
+          is_read: boolean
+          link: string | null
+          metadata: Json
+          title: string
+          type: string
+          user_id: string
+        }
+        Insert: {
+          body: string
+          created_at?: string
+          id?: string
+          is_read?: boolean
+          link?: string | null
+          metadata?: Json
+          title: string
+          type: string
+          user_id: string
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          id?: string
+          is_read?: boolean
+          link?: string | null
+          metadata?: Json
+          title?: string
+          type?: string
           user_id?: string
         }
         Relationships: []
       }
       profiles: {
         Row: {
+          average_rating: number
+          bio: string | null
+          completed_helps_count: number
           created_at: string
           display_name: string | null
           email: string | null
           id: string
+          is_available: boolean
           phone: string | null
+          pincode: string | null
+          ratings_count: number
+          service_area: string | null
+          skills: string[]
           updated_at: string
         }
         Insert: {
+          average_rating?: number
+          bio?: string | null
+          completed_helps_count?: number
           created_at?: string
           display_name?: string | null
           email?: string | null
           id: string
+          is_available?: boolean
           phone?: string | null
+          pincode?: string | null
+          ratings_count?: number
+          service_area?: string | null
+          skills?: string[]
           updated_at?: string
         }
         Update: {
+          average_rating?: number
+          bio?: string | null
+          completed_helps_count?: number
           created_at?: string
           display_name?: string | null
           email?: string | null
           id?: string
+          is_available?: boolean
           phone?: string | null
+          pincode?: string | null
+          ratings_count?: number
+          service_area?: string | null
+          skills?: string[]
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      ratings: {
+        Row: {
+          comment: string | null
+          created_at: string
+          id: string
+          ratee_id: string
+          rater_id: string
+          request_id: string
+          score: number
+        }
+        Insert: {
+          comment?: string | null
+          created_at?: string
+          id?: string
+          ratee_id: string
+          rater_id: string
+          request_id: string
+          score: number
+        }
+        Update: {
+          comment?: string | null
+          created_at?: string
+          id?: string
+          ratee_id?: string
+          rater_id?: string
+          request_id?: string
+          score?: number
+        }
+        Relationships: []
+      }
+      request_matches: {
+        Row: {
+          created_at: string
+          id: string
+          match_reasons: string[]
+          match_score: number
+          request_id: string
+          status: string
+          updated_at: string
+          volunteer_user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          match_reasons?: string[]
+          match_score?: number
+          request_id: string
+          status?: string
+          updated_at?: string
+          volunteer_user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          match_reasons?: string[]
+          match_score?: number
+          request_id?: string
+          status?: string
+          updated_at?: string
+          volunteer_user_id?: string
+        }
+        Relationships: []
+      }
+      safety_reports: {
+        Row: {
+          created_at: string
+          details: string | null
+          id: string
+          reason: string
+          reporter_id: string
+          resolution_note: string | null
+          reviewed_by: string | null
+          status: string
+          target_id: string
+          target_type: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          details?: string | null
+          id?: string
+          reason: string
+          reporter_id: string
+          resolution_note?: string | null
+          reviewed_by?: string | null
+          status?: string
+          target_id: string
+          target_type: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          details?: string | null
+          id?: string
+          reason?: string
+          reporter_id?: string
+          resolution_note?: string | null
+          reviewed_by?: string | null
+          status?: string
+          target_id?: string
+          target_type?: string
           updated_at?: string
         }
         Relationships: []
@@ -157,15 +368,72 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      public_help_requests: {
+        Row: {
+          category: string
+          completed_at: string | null
+          created_at: string
+          details: string
+          id: string
+          in_progress_at: string | null
+          location: string
+          matched_at: string | null
+          matched_volunteer_id: string | null
+          pincode: string | null
+          requester_display_name: string
+          requester_rating: number
+          skills_needed: string[]
+          status: string
+          title: string
+          updated_at: string
+          urgency: string
+          user_id: string
+        }
+        Relationships: []
+      }
+      public_profiles: {
+        Row: {
+          average_rating: number
+          bio: string | null
+          completed_helps_count: number
+          created_at: string
+          display_name: string
+          id: string
+          is_available: boolean
+          pincode: string | null
+          ratings_count: number
+          service_area: string | null
+          skills: string[]
+        }
+        Relationships: []
+      }
     }
     Functions: {
+      claim_help_request: {
+        Args: {
+          _request_id: string
+        }
+        Returns: Database["public"]["Tables"]["help_requests"]["Row"]
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
           _user_id: string
         }
         Returns: boolean
+      }
+      is_admin_or_mod: {
+        Args: {
+          _user_id: string
+        }
+        Returns: boolean
+      }
+      update_request_status: {
+        Args: {
+          _new_status: string
+          _request_id: string
+        }
+        Returns: Database["public"]["Tables"]["help_requests"]["Row"]
       }
     }
     Enums: {
@@ -176,128 +444,3 @@ export type Database = {
     }
   }
 }
-
-type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">
-
-type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">]
-
-export type Tables<
-  DefaultSchemaTableNameOrOptions extends
-    | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
-    | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
-    schema: keyof DatabaseWithoutInternals
-  }
-    ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
-        DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
-    : never = never,
-> = DefaultSchemaTableNameOrOptions extends {
-  schema: keyof DatabaseWithoutInternals
-}
-  ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
-      DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
-      Row: infer R
-    }
-    ? R
-    : never
-  : DefaultSchemaTableNameOrOptions extends keyof (DefaultSchema["Tables"] &
-        DefaultSchema["Views"])
-    ? (DefaultSchema["Tables"] &
-        DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
-        Row: infer R
-      }
-      ? R
-      : never
-    : never
-
-export type TablesInsert<
-  DefaultSchemaTableNameOrOptions extends
-    | keyof DefaultSchema["Tables"]
-    | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
-    schema: keyof DatabaseWithoutInternals
-  }
-    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
-> = DefaultSchemaTableNameOrOptions extends {
-  schema: keyof DatabaseWithoutInternals
-}
-  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
-      Insert: infer I
-    }
-    ? I
-    : never
-  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
-    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
-        Insert: infer I
-      }
-      ? I
-      : never
-    : never
-
-export type TablesUpdate<
-  DefaultSchemaTableNameOrOptions extends
-    | keyof DefaultSchema["Tables"]
-    | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
-    schema: keyof DatabaseWithoutInternals
-  }
-    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
-> = DefaultSchemaTableNameOrOptions extends {
-  schema: keyof DatabaseWithoutInternals
-}
-  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
-      Update: infer U
-    }
-    ? U
-    : never
-  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
-    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
-        Update: infer U
-      }
-      ? U
-      : never
-    : never
-
-export type Enums<
-  DefaultSchemaEnumNameOrOptions extends
-    | keyof DefaultSchema["Enums"]
-    | { schema: keyof DatabaseWithoutInternals },
-  EnumName extends DefaultSchemaEnumNameOrOptions extends {
-    schema: keyof DatabaseWithoutInternals
-  }
-    ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
-    : never = never,
-> = DefaultSchemaEnumNameOrOptions extends {
-  schema: keyof DatabaseWithoutInternals
-}
-  ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
-  : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
-    ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
-    : never
-
-export type CompositeTypes<
-  PublicCompositeTypeNameOrOptions extends
-    | keyof DefaultSchema["CompositeTypes"]
-    | { schema: keyof DatabaseWithoutInternals },
-  CompositeTypeName extends PublicCompositeTypeNameOrOptions extends {
-    schema: keyof DatabaseWithoutInternals
-  }
-    ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
-    : never = never,
-> = PublicCompositeTypeNameOrOptions extends {
-  schema: keyof DatabaseWithoutInternals
-}
-  ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
-  : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
-    ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
-    : never
-
-export const Constants = {
-  public: {
-    Enums: {
-      app_role: ["admin", "moderator", "volunteer", "help_seeker"],
-    },
-  },
-} as const
