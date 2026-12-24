@@ -63,7 +63,7 @@ const CoordinationDrawer = ({ request, open, onOpenChange, onUpdated }: Coordina
       return;
     }
 
-    let cancelled = false;
+    let isActive = true;
     const load = async () => {
       setLoadingMessages(true);
       try {
@@ -80,18 +80,23 @@ const CoordinationDrawer = ({ request, open, onOpenChange, onUpdated }: Coordina
             .eq("rater_id", user.id)
             .maybeSingle(),
         ]);
-        if (!cancelled) {
+        if (isActive) {
           setMessages(msgData ?? []);
           setAlreadyRated(Boolean(ratingData));
         }
       } finally {
-        if (!cancelled) setLoadingMessages(false);
+        if (isActive) setLoadingMessages(false);
       }
     };
-    load();
+    void load();
+
+    const suffix =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
     const channel = supabase
-      .channel(`coord-${request.id}`)
+      .channel(`coord-${request.id}-${suffix}`)
       .on(
         "postgres_changes",
         {
@@ -101,6 +106,7 @@ const CoordinationDrawer = ({ request, open, onOpenChange, onUpdated }: Coordina
           filter: `request_id=eq.${request.id}`,
         },
         (payload) => {
+          if (!isActive) return;
           const incoming = payload.new as MessageRow;
           setMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
         }
@@ -108,8 +114,8 @@ const CoordinationDrawer = ({ request, open, onOpenChange, onUpdated }: Coordina
       .subscribe();
 
     return () => {
-      cancelled = true;
-      supabase.removeChannel(channel);
+      isActive = false;
+      void supabase.removeChannel(channel);
     };
   }, [open, request, user, isParticipant]);
 
