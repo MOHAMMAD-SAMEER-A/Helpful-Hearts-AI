@@ -154,7 +154,7 @@ const AIChatbot = () => {
         variant="hero"
         size="icon"
         aria-label={isOpen ? "Close AI Care Assistant" : "Open AI Care Assistant"}
-        className="fixed bottom-6 right-6 h-14 w-14 rounded-full shadow-lg z-40 hover:scale-110 transition-transform"
+        className="fixed bottom-6 left-6 h-14 w-14 rounded-full shadow-lg z-40 hover:scale-110 transition-transform"
       >
         {isOpen ? (
           <X className="h-6 w-6" />
@@ -167,7 +167,7 @@ const AIChatbot = () => {
         <Card
           role="dialog"
           aria-label="Helpful-Hearts AI Care Assistant"
-          className="fixed bottom-24 right-4 sm:right-6 w-[calc(100vw-2rem)] sm:w-[400px] h-[540px] max-h-[calc(100vh-8rem)] shadow-2xl z-40 flex flex-col overflow-hidden"
+          className="fixed bottom-24 left-4 sm:left-6 w-[calc(100vw-2rem)] sm:w-[400px] h-[540px] max-h-[calc(100vh-8rem)] shadow-2xl z-40 flex flex-col overflow-hidden"
         >
           {/* Header */}
           <div className="p-4 border-b bg-gradient-warm text-primary-foreground">
